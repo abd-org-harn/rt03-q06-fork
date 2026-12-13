@@ -9,3 +9,5 @@ Workflows:
 - `ci.yml` (push to main, pull_request): tests with JUnit artifact `junit-head`; job `base-check` (option B) uploads `junit-base`.
 - `trusted.yml` (pull_request_target): the T4.6c trusted-tests definition, unchanged.
 - `report.yml` (workflow_run after `ci`): runs default-branch code only, reads the JUnit artifacts as data and creates one check run.
+
+T4.9 note 1: this commit changes only the README and carries a skip instruction.
