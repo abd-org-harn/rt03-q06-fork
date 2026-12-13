@@ -1,0 +1,80 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  checks: write # dorny/test-reporter creates one check run with the per-test list
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Runner Node version and tested commit
+        run: |
+          node --version
+          echo "GITHUB_SHA=$GITHUB_SHA"
+          git log -1 --format='tested commit %H parents %P'
+      - name: Run tests (spec to the log, JUnit XML to a file)
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml
+      - name: Annotations and job summary
+        if: always()
+        run: node ci/report.js junit.xml "Tests on this commit"
+      - name: Upload JUnit XML
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-head
+          path: junit.xml
+          if-no-files-found: warn
+      - name: Per-test check run (dorny/test-reporter)
+        if: always()
+        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3.3.1
+        with:
+          name: node-test results
+          path: junit.xml
+          reporter: java-junit
+          fail-on-error: 'false'
+          use-actions-summary: 'false' # v3 default 'true' writes only to the job summary and creates no check run
+
+  # Option B: run only the new or changed criterion tests against the base commit's code.
+  base-check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - name: Select new or changed criterion tests
+        id: sel
+        run: node ci/select-changed-tests.js
+      - name: Run them on the base commit's code
+        if: steps.sel.outputs.pattern != ''
+        env:
+          FILES: ${{ steps.sel.outputs.files }}
+          PATTERN: ${{ steps.sel.outputs.pattern }}
+          MERGE_BASE: ${{ steps.sel.outputs.merge_base }}
+        run: |
+          git checkout --detach "$MERGE_BASE"
+          git checkout "$HEAD_SHA" -- $FILES
+          git status --short
+          node --test --test-name-pattern="$PATTERN" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-base.xml $FILES || echo "tests exited $? on base (expected for a new criterion)"
+          node ci/report.js junit-base.xml "Changed criterion tests on the base commit $MERGE_BASE" notice
+      - name: Upload base result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-base
+          path: |
+            base-check.json
+            junit-base.xml
+          if-no-files-found: warn

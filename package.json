@@ -1,0 +1,10 @@
+{
+  "name": "rt03-q06-fork",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fake invoice app for the RT-03 T4 test. Invented data only, no dependencies.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "test": "node --test"
+  }
+}

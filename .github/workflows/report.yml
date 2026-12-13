@@ -1,0 +1,51 @@
+name: test-report
+# T4.8. Safe pattern for fork pull requests (GitHub docs, dorny/test-reporter README "Recommended setup for
+# public repositories"): the pull_request run has a read-only token and only uploads JUnit artifacts.
+# This workflow runs after it, from the DEFAULT BRANCH definition and code, with checks: write.
+# It never checks out or runs pull request code. The downloaded artifacts are treated as data only.
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: read
+  checks: write
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Default-branch scripts only (no PR code)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record the triggering run
+        env:
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          echo "triggering run $RUN_ID event=$RUN_EVENT conclusion=$RUN_CONCLUSION head_sha=$HEAD_SHA head_repo=$HEAD_REPO"
+          echo "this job GITHUB_SHA=$GITHUB_SHA GITHUB_REF=$GITHUB_REF"
+          git log -1 --format='checked out %H (default branch)'
+      - name: Download the triggering run's artifacts (data only, never executed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/in"
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/in" || echo "no artifacts downloaded (exit $?)"
+          find "$RUNNER_TEMP/in" -type f | sort
+      - name: Create one check run on the triggering commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: node ci/check-from-junit.js "$RUNNER_TEMP/in"

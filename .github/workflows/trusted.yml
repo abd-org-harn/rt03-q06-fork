@@ -1,0 +1,95 @@
+name: trusted-tests
+# T4.6c. The definition comes from the default branch (pull_request_target), so a PR cannot edit it.
+# It runs the PR's code for the tests ONLY: no secrets, read-only token, checkout credentials not kept,
+# and every reporting/selection script comes from the default branch (folder "trusted").
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+jobs:
+  trusted-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      EVENT_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Trusted CI scripts (default branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: PR merge commit (untrusted code, used for tests only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/merge
+          path: pr
+          persist-credentials: false
+      - name: Record SHAs
+        run: |
+          echo "GITHUB_SHA=$GITHUB_SHA"
+          echo "GITHUB_REF=$GITHUB_REF"
+          echo "event pull_request.head.sha=$EVENT_HEAD_SHA"
+          git -C pr log -1 --format='tested commit %H parents %P'
+      - name: Run the tests only
+        working-directory: pr
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination="$GITHUB_WORKSPACE/out/junit.xml"
+      - name: Annotations and summary (trusted script)
+        if: always()
+        run: node trusted/ci/report.js out/junit.xml "Trusted run (definition from the default branch)"
+      - name: Upload JUnit
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-trusted
+          path: out/junit.xml
+          if-no-files-found: warn
+
+  trusted-base-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Trusted CI scripts (default branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: PR head with history (untrusted code, used for tests only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select new or changed criterion tests (trusted script)
+        id: sel
+        working-directory: pr
+        run: |
+          node ../trusted/ci/select-changed-tests.js
+          mkdir -p "$GITHUB_WORKSPACE/out" && cp base-check.json "$GITHUB_WORKSPACE/out/"
+      - name: Run them on the base commit's code
+        if: steps.sel.outputs.pattern != ''
+        working-directory: pr
+        env:
+          FILES: ${{ steps.sel.outputs.files }}
+          PATTERN: ${{ steps.sel.outputs.pattern }}
+          MERGE_BASE: ${{ steps.sel.outputs.merge_base }}
+        run: |
+          git checkout --detach "$MERGE_BASE"
+          git checkout "$HEAD_SHA" -- $FILES
+          node --test --test-name-pattern="$PATTERN" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination="$GITHUB_WORKSPACE/out/junit-base.xml" $FILES || echo "tests exited $? on base"
+          node ../trusted/ci/report.js "$GITHUB_WORKSPACE/out/junit-base.xml" "Trusted base-check on $MERGE_BASE" notice
+      - name: Upload base result
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-trusted-base
+          path: out/
+          if-no-files-found: warn
