@@ -54,8 +54,10 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-      - name: Select new or changed criterion tests
+      - name: Select new or changed criterion tests, plus criterion IDs named in the PR (T4.9)
         id: sel
+        env:
+          NAMED_IDS_TEXT: ${{ github.event.pull_request.title }} ${{ github.event.pull_request.body }}
         run: node ci/select-changed-tests.js
       - name: Run them on the base commit's code
         if: steps.sel.outputs.pattern != ''

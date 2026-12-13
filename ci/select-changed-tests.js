@@ -11,7 +11,7 @@ const TEST_CALL = /\b(test|it|describe|suite)(\.\w+)?\s*\(/;
 
 const head = process.env.HEAD_SHA;
 const mergeBase = git('merge-base', process.env.BASE_SHA, head).trim();
-const files = git('diff', '--name-only', '--diff-filter=AMR', mergeBase, head, '--', 'test/')
+let files = git('diff', '--name-only', '--diff-filter=AMR', mergeBase, head, '--', 'test/')
   .split('\n').filter((f) => /\.test\.[cm]?js$/.test(f));
 
 const ids = new Set();
@@ -30,8 +30,24 @@ for (const f of files) {
   }
 }
 
+// T4.9 extension: also select the criterion IDs named for the task in the PR title or body (NAMED_IDS_TEXT,
+// passed through env, never interpolated into a script), even when their tests are unchanged. Their test
+// files are found at head with git grep; unchanged files are the same on base, so they run on base code.
+const named = [...new Set(((process.env.NAMED_IDS_TEXT || '').match(ID) || []).map((i) => i.toUpperCase()))];
+const namedUnchanged = [];
+for (const id of named) {
+  if ([...ids].some((x) => x.toUpperCase() === id)) continue;
+  let hits = '';
+  try { hits = git('grep', '-l', '-i', '-F', id, head, '--', 'test/'); } catch { hits = ''; }
+  const found = hits.split('\n').filter(Boolean).map((h) => h.slice(h.indexOf(':') + 1)).filter((f) => /\.test\.[cm]?js$/.test(f));
+  if (!found.length) continue;
+  ids.add(id);
+  namedUnchanged.push({ id, files: found });
+  for (const f of found) if (!files.includes(f)) files.push(f);
+}
+
 const pattern = [...ids].map((i) => i.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-const out = { merge_base: mergeBase, head, files, ids: [...ids], pattern };
+const out = { merge_base: mergeBase, head, files, ids: [...ids], pattern, named_ids: named, named_unchanged: namedUnchanged };
 fs.writeFileSync('base-check.json', JSON.stringify(out, null, 2));
 console.log(JSON.stringify(out, null, 2));
 if (process.env.GITHUB_OUTPUT) {
