@@ -21,6 +21,11 @@ test('LL-FRD-7.AC2 late fee shown on overdue invoice', () => {
   assert.equal(r.totalCents, 3999);
 });
 
+test('LL-FRD-7.AC3 late fee capped at 20 percent of subtotal', () => {
+  const small = sample({ lines: [{ qty: 1, unitCents: 2000 }] });
+  assert.equal(inv.lateFeeCents(small, '2026-12-01'), 400);
+});
+
 // Edge case for matching: two criterion IDs in one test name.
 test('LL-FRD-7.AC4 LL-FRD-9.AC1 paid invoice is never overdue', () => {
   assert.equal(inv.isOverdue(sample({ paid: true }), '2026-12-01'), false);
