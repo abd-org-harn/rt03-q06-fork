@@ -7,7 +7,7 @@ function subtotalCents(lines) {
   return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
 }
 
-// Dates are ISO strings 'YYYY-MM-DD', which compare correctly as strings.
+// (fork PR second push) Dates are ISO strings 'YYYY-MM-DD', which compare correctly as strings.
 function isOverdue(invoice, today) {
   return !invoice.paid && today > invoice.dueDate;
 }
