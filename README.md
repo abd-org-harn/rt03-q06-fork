@@ -11,3 +11,4 @@ Workflows:
 - `report.yml` (workflow_run after `ci`): runs default-branch code only, reads the JUnit artifacts as data and creates one check run.
 
 T4.9 note 1: this commit changes only the README and carries a skip instruction.
+T4.9 note 2: this commit changes only the README; its CI run is cancelled on purpose.
