@@ -7,19 +7,20 @@ function subtotalCents(lines) {
   return lines.reduce((sum, l) => sum + l.qty * l.unitCents, 0);
 }
 
-// Dates are ISO strings 'YYYY-MM-DD', which compare correctly as strings.
+// (fork PR second push) Dates are ISO strings 'YYYY-MM-DD', which compare correctly as strings.
 function isOverdue(invoice, today) {
   return !invoice.paid && today > invoice.dueDate;
 }
 
 function lateFeeCents(invoice, today) {
   if (!isOverdue(invoice, today)) return 0;
-  return LATE_FEE_CENTS;
+  // LL-FRD-7.AC3: the fee is capped at 20 percent of the subtotal (integer cents, rounded once).
+  return Math.min(LATE_FEE_CENTS, Math.round(subtotalCents(invoice.lines) / 5));
 }
 
 function renderInvoice(invoice, today) {
   const sub = subtotalCents(invoice.lines);
-  const fee = 0; // Seeded bug for the test: the late fee is never shown.
+  const fee = lateFeeCents(invoice, today);
   return { number: invoice.number, subtotalCents: sub, lateFeeCents: fee, totalCents: sub + fee };
 }
 
